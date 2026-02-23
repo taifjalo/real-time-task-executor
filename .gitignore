@@ -1,0 +1,9 @@
+.vscode/
+build/
+*.o
+*.a
+mini_rtos
+test_runner
+.DS_Store
+.cache/
+compile_commands.json
