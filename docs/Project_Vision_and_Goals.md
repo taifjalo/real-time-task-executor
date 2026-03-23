@@ -2,7 +2,6 @@
 
 **Project:** Real-Time Task Executor (simulation)
 **Repository:** real-time-task-executor
-**Maintainers / Team:**
 
 ## Project Vision
 
