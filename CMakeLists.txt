@@ -16,3 +16,8 @@ target_compile_options(sim_lib PRIVATE -Wall -Wextra)
 
 add_executable(rtte src/main.cpp)
 target_link_libraries(rtte PRIVATE sim_lib)
+
+enable_testing()
+add_executable(test_executor tests/test_executor.cpp)
+target_link_libraries(test_executor PRIVATE sim_lib)
+add_test(NAME test_executor COMMAND test_executor)

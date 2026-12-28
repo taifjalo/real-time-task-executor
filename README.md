@@ -5,11 +5,17 @@ A small simulation of a multi-arm industrial automation cell that demonstrates p
 ## Quick links
 
 - Project vision and goals: `docs/Project_Vision_and_Goals.md`
-- Contributing & Onboarding: `docs/CONTRIBUTING.md`
 
 ## Building
 
-See `docs/CONTRIBUTING.md` for build and test instructions (CMake-based).
+Requires CMake 3.16 or newer and a C++17 compiler.
+
+```bash
+cmake -S . -B build
+cmake --build build
+./build/rtte            # run the simulation
+./build/test_executor   # run the unit tests
+```
 
 ## Where to look next
 
