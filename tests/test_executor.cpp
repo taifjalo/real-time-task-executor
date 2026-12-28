@@ -241,8 +241,10 @@ TEST(executor_dependency_blocks_until_met) {
     auto a = quick_op(2, OperationType::ASSEMBLE, Microseconds(5'000), Microseconds(100'000), {1});
 
     exec.submit(w);
-    exec.submit(a); 
+    exec.submit(a);
+    ASSERT_EQ(exec.stats().total_ops_completed, 0ULL);  // nothing runs before run()
 
+    exec.run();
     ASSERT_EQ(exec.stats().total_ops_completed, 2ULL);
 }
 
