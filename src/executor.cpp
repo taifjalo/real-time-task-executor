@@ -63,7 +63,11 @@ bool Executor::submit(OperationControlBlock op) {
     }
 
     op.status = OperationStatus::PENDING;
-    return target->enqueue(std::move(op));
+    if (!target->enqueue(std::move(op))) {
+        stats_.total_ops_dropped++;  // queue full
+        return false;
+    }
+    return true;
 }
 
 void Executor::submit_batch(std::vector<OperationControlBlock> ops) {
@@ -184,6 +188,13 @@ void Executor::run() {
     stats_.actual_duration = std::chrono::duration_cast<Microseconds>(
         Clock::now() - sim_start
     );
+
+    // operations that never got a final result, so that the report adds up
+    stats_.total_ops_not_run = pending_ops_.size();
+    for (const auto& arm : arms_) {
+        stats_.total_ops_not_run += static_cast<uint64_t>(arm.queue_size());
+        if (arm.current_op().has_value()) stats_.total_ops_not_run++;
+    }
 }
 
 // print aggregate report
@@ -201,6 +212,8 @@ void Executor::print_full_report() const {
               << stats_.total_ops_timeout    << "║\n"
               << "║  Dropped    : " << std::setw(31)
               << stats_.total_ops_dropped    << "║\n"
+              << "║  Not run    : " << std::setw(31)
+              << stats_.total_ops_not_run    << "║\n"
               << "║  Ticks      : " << std::setw(31)
               << stats_.total_ticks          << "║\n"
               << "║  Duration   : " << std::setw(27)

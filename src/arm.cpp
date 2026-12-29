@@ -38,6 +38,7 @@ void Arm::tick(TimePoint now) {
     if (active_op_.has_value()) {
         check_timeout(now);
     }
+    if (status_ == ArmStatus::FAULTED) return;  // the timeout may have halted the arm
 
     // 2 finish running op when completion time is reached
     if (active_op_.has_value()) {
@@ -50,13 +51,15 @@ void Arm::tick(TimePoint now) {
     // 3 if idle pick next op from queue
     if (!active_op_.has_value() && !queue_.empty()) {
         auto* next = select_next();
-        if (next) {
+        // a timeout found in select_next() can halt this arm
+        if (next && status_ != ArmStatus::FAULTED) {
+            const OperationId id = next->config.id;  // copy: remove_if moves elements
             dispatch(*next, now);
             // remove selected op from queue after dispatch
             queue_.erase(
                 std::remove_if(queue_.begin(), queue_.end(),
                     [&](const OperationControlBlock& q) {
-                        return q.config.id == next->config.id;
+                        return q.config.id == id;
                     }),
                 queue_.end()
             );
@@ -79,6 +82,7 @@ OperationControlBlock* Arm::select_next() {
             op.status = OperationStatus::TIMED_OUT;
             stats_.timeout_ops++;
             stats_.total_ops++;
+            completed_ops_internal_.push_back(op);  // executor counts it too
             if (fault_cb_) {
                 fault_cb_({
                     config_.id, op.config.id, op.config.name,
@@ -152,19 +156,21 @@ void Arm::check_timeout(TimePoint now) {
         auto overrun = std::chrono::duration_cast<Microseconds>(
             now - op.abs_deadline
         );
+        const FaultEvent event{
+            config_.id, op.config.id, op.config.name,
+            FaultType::TIMEOUT,
+            overrun,
+            now
+        };
 
-        if (fault_cb_) {
-            fault_cb_({
-                config_.id, op.config.id, op.config.name,
-                FaultType::TIMEOUT,
-                overrun,
-                now
-            });
-        }
-
-        // monitor decides how strict to be with repeated timeouts
+        // hand the operation over first: reset() destroys it, so op is invalid after it
+        completed_ops_internal_.push_back(std::move(op));
         active_op_.reset();
         status_ = ArmStatus::IDLE;
+
+        // last step, because the monitor may halt this arm
+        if (fault_cb_) fault_cb_(event);
+
     }
 }
 
@@ -185,9 +191,10 @@ void Arm::complete_current(TimePoint now) {
     stats_.completed_ops++;
     stats_.total_busy += op.stats.actual_exec;
 
+    // move the operation out before reset(), which destroys it
+    completed_ops_internal_.push_back(std::move(op));
     active_op_.reset();
     status_ = ArmStatus::IDLE;
-    completed_ops_internal_.push_back(op);
 }
 
 std::vector<OperationControlBlock> Arm::collect_completed() {
@@ -202,6 +209,10 @@ void Arm::set_fault_callback(FaultCallback cb) {
 
 void Arm::set_policy(SchedulingPolicy policy) {
     policy_ = policy;
+}
+
+void Arm::halt() {
+    status_ = ArmStatus::FAULTED;
 }
 
 void Arm::reset_fault() {

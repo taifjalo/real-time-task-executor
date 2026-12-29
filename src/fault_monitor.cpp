@@ -41,6 +41,7 @@ void FaultMonitor::on_fault(const FaultEvent& event,
     if (fault_counts_[event.arm_id] >= fault_threshold_) {
         for (auto& arm : arms) {
             if (arm.config().id == event.arm_id && !arm.is_faulted()) {
+                arm.halt();
                 record.action_taken += " | ARM HALTED (fault threshold reached)";
                 stats_.unresolved++;
                 std::cout << "\n  [MONITOR] ARM-" << event.arm_id
