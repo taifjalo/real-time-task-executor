@@ -95,22 +95,15 @@ TEST(arm_rejects_when_faulted) {
         .id=1,.name="FaultedArm",
         .accepted_types={OperationType::WELD},.queue_capacity=5
     });
-    
-    bool fault_fired = false;
-    std::vector<Arm> arms_vec;
-    FaultMonitor mon(1);
-    arm.set_fault_callback([&](const FaultEvent& e){
-        fault_fired = true;
-        mon.on_fault(e, arms_vec);
-    });
+    auto op = quick_op(1, OperationType::WELD, Microseconds(1'000), Microseconds(50'000));
 
-   
-    auto op = quick_op(1, OperationType::WELD, Microseconds(50'000), Microseconds(1));
-    arm.enqueue(op);
-    auto now = Clock::now();
-    arm.tick(now + Microseconds(2000)); 
-    ASSERT_TRUE(!arm.is_faulted() || arm.is_faulted()); 
-    ASSERT_GT(arm.stats().total_ops, 0ULL);
+    arm.halt();
+    ASSERT_TRUE(arm.is_faulted());
+    ASSERT_FALSE(arm.enqueue(op));
+
+    arm.reset_fault();
+    ASSERT_FALSE(arm.is_faulted());
+    ASSERT_TRUE(arm.enqueue(op));
 }
 
 TEST(arm_queue_capacity_enforced) {
@@ -282,6 +275,43 @@ TEST(executor_fault_monitor_counts_timeouts) {
     ASSERT_GE(exec.monitor().stats().total_faults, 1ULL);
 }
 
+TEST(executor_halts_arm_at_fault_threshold) {
+    Executor exec(ExecutorConfig{
+        .tick_interval=Microseconds(500),
+        .sim_duration=Microseconds(60'000),
+        .fault_threshold=1,
+        .verbose=false
+    });
+    exec.add_arm(ArmConfig{.id=1,.name="Arm",
+        .accepted_types={OperationType::WELD},.queue_capacity=10});
+
+    exec.submit(quick_op(1,OperationType::WELD,Microseconds(5'000),Microseconds(2'000), {},2));
+    exec.submit(quick_op(2,OperationType::WELD,Microseconds(1'000),Microseconds(50'000),{},1));
+    exec.run();
+
+    ASSERT_TRUE(exec.arms().front().is_faulted());
+    ASSERT_EQ(exec.stats().total_ops_completed, 0ULL);  // nothing runs after the halt
+    ASSERT_EQ(exec.stats().total_ops_timeout,   1ULL);
+    ASSERT_EQ(exec.stats().total_ops_not_run,   1ULL);
+}
+
+TEST(executor_report_matches_fault_history) {
+    auto exec = make_executor(SchedulingPolicy::EDF,false,Microseconds(100'000));
+    exec.submit(quick_op(1,OperationType::WELD,    Microseconds(5'000),Microseconds(2'000)));      // times out while running
+    exec.submit(quick_op(2,OperationType::WELD,    Microseconds(1'000),Microseconds(3'000)));      // times out in the queue
+    exec.submit(quick_op(3,OperationType::WELD,    Microseconds(1'000),Microseconds(60'000)));     // completes
+    exec.submit(quick_op(4,OperationType::ASSEMBLE,Microseconds(1'000),Microseconds(60'000),{1})); // blocked for good
+    exec.run();
+
+    const auto& s = exec.stats();
+    ASSERT_EQ(s.total_ops_timeout,   exec.monitor().stats().timeouts);
+    ASSERT_EQ(s.total_ops_timeout,   2ULL);
+    ASSERT_EQ(s.total_ops_completed, 1ULL);
+    ASSERT_EQ(s.total_ops_not_run,   1ULL);
+    ASSERT_EQ(s.total_ops_submitted, s.total_ops_completed + s.total_ops_failed
+        + s.total_ops_timeout + s.total_ops_dropped + s.total_ops_not_run);
+}
+
 TEST(executor_completion_rate_100_easy_ops) {
     auto exec = make_executor(SchedulingPolicy::PRIORITY_BASED,false,Microseconds(400'000));
 
@@ -357,6 +387,8 @@ int main() {
     RUN(executor_dependency_blocks_until_met);
     RUN(executor_all_complete_scenario_1);
     RUN(executor_fault_monitor_counts_timeouts);
+    RUN(executor_halts_arm_at_fault_threshold);
+    RUN(executor_report_matches_fault_history);
     RUN(executor_completion_rate_100_easy_ops);
     RUN(executor_edf_vs_priority_same_ops);
 
