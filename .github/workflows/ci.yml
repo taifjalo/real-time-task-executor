@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: normal
+            flags: ""
+          - name: sanitizers
+            flags: "-fsanitize=address,undefined -fno-sanitize-recover=all -g"
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_CXX_FLAGS="${{ matrix.flags }}"
+      - run: cmake --build build
+      - run: ctest --test-dir build --output-on-failure
+      - run: ./build/rtte
