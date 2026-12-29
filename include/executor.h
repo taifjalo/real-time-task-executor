@@ -28,6 +28,7 @@ struct ExecutorStats {
     uint64_t     total_ops_failed     = 0;
     uint64_t     total_ops_timeout    = 0;
     uint64_t     total_ops_dropped    = 0;  // no suitable arm found
+    uint64_t     total_ops_not_run    = 0;  // still blocked or queued at the end
     uint64_t     total_ticks          = 0;
     Microseconds actual_duration      = Microseconds(0);
 
@@ -60,6 +61,7 @@ public:
 
     const ExecutorStats& stats()  const { return stats_; }
     const FaultMonitor&  monitor() const { return monitor_; }
+    const std::vector<Arm>& arms() const { return arms_; }
 
 private:
     // Rebuild callbacks after arm list changes.

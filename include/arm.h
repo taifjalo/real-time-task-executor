@@ -67,6 +67,7 @@ public:
     // Runtime controls.
     void set_fault_callback(FaultCallback cb);
     void set_policy(SchedulingPolicy policy);
+    void halt();         // Stop the arm until reset_fault() is called
     void reset_fault();  // Clear fault state
 
     // Basic getters.
